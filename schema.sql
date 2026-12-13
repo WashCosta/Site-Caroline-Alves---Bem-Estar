@@ -1,0 +1,723 @@
+-- Carolyne Alves - Bem Estar
+-- Rode este arquivo inteiro no SQL Editor do Supabase.
+-- Ele cria tabelas, segurança (RLS), funções e os dados iniciais.
+
+create table if not exists public.admin_users (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  email text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.settings (
+  id int primary key check (id = 1),
+  business_name text not null default 'Carolyne Alves - Bem Estar',
+  address text not null default '',
+  professional_whatsapp text not null default '',
+  ton_link_single text not null default '',
+  ton_link_package text not null default '',
+  weekend_alert_threshold int not null default 3 check (weekend_alert_threshold > 0),
+  hold_minutes int not null default 30 check (hold_minutes between 5 and 180),
+  space_percent numeric(5,2) not null default 30 check (space_percent between 0 and 100),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.services (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  name text not null,
+  description text not null default '',
+  duration_minutes int not null default 60 check (duration_minutes > 0),
+  price numeric(10,2) not null check (price >= 0),
+  active boolean not null default true,
+  sort_order int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.weekly_rules (
+  weekday int primary key check (weekday between 0 and 6),
+  is_open boolean not null default false,
+  start_time time not null default '08:00',
+  end_time time not null default '18:00',
+  slot_minutes int not null default 60 check (slot_minutes between 15 and 240)
+);
+
+create table if not exists public.date_overrides (
+  id uuid primary key default gen_random_uuid(),
+  date date not null unique,
+  is_open boolean not null default true,
+  start_time time not null default '08:00',
+  end_time time not null default '18:00',
+  note text not null default ''
+);
+
+create table if not exists public.blocked_slots (
+  id uuid primary key default gen_random_uuid(),
+  starts_at timestamptz not null,
+  ends_at timestamptz not null check (ends_at > starts_at),
+  reason text not null default '',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.bookings (
+  id uuid primary key default gen_random_uuid(),
+  public_token uuid not null unique default gen_random_uuid(),
+  client_name text not null,
+  client_whatsapp text not null,
+  booking_type text not null check (booking_type in ('single', 'package')),
+  service_summary text not null,
+  sessions_count int not null check (sessions_count > 0),
+  subtotal numeric(10,2) not null,
+  discount_percent numeric(5,2) not null default 0,
+  discount_amount numeric(10,2) not null default 0,
+  total_amount numeric(10,2) not null,
+  deposit_amount numeric(10,2) not null,
+  balance_amount numeric(10,2) not null,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null check (ends_at > starts_at),
+  status text not null default 'hold' check (status in (
+    'hold', 'awaiting_confirmation', 'confirmed',
+    'rejected', 'cancelled', 'expired', 'completed'
+  )),
+  symptoms jsonb not null default '{}'::jsonb,
+  notes text not null default '',
+  whatsapp_confirmed boolean not null default false,
+  whatsapp_consent boolean not null default false,
+  hold_expires_at timestamptz,
+  payment_reported_at timestamptz,
+  confirmed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  exclude using gist (
+    tstzrange(starts_at, ends_at) with &&
+  ) where (status in ('hold', 'awaiting_confirmation', 'confirmed'))
+);
+
+create table if not exists public.booking_items (
+  id uuid primary key default gen_random_uuid(),
+  booking_id uuid not null references public.bookings (id) on delete cascade,
+  service_id uuid references public.services (id) on delete set null,
+  service_name text not null,
+  price numeric(10,2) not null
+);
+
+create table if not exists public.weekend_alerts (
+  id uuid primary key default gen_random_uuid(),
+  client_name text not null,
+  client_whatsapp text not null,
+  weekend_start date not null,
+  preferred_day text not null check (preferred_day in ('sabado', 'domingo', 'qualquer')),
+  preferred_period text not null default 'qualquer',
+  service_name text not null default '',
+  consent boolean not null default false,
+  status text not null default 'waiting'
+    check (status in ('waiting', 'contacted', 'converted', 'dismissed')),
+  created_at timestamptz not null default now(),
+  unique (client_whatsapp, weekend_start)
+);
+
+create table if not exists public.expenses (
+  id uuid primary key default gen_random_uuid(),
+  description text not null,
+  category text not null default 'geral',
+  amount numeric(10,2) not null check (amount >= 0),
+  expense_date date not null default current_date,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists bookings_starts_at_idx on public.bookings (starts_at);
+create index if not exists bookings_status_idx on public.bookings (status);
+create index if not exists booking_items_booking_idx on public.booking_items (booking_id);
+create index if not exists weekend_alerts_weekend_idx on public.weekend_alerts (weekend_start);
+create index if not exists blocked_slots_range_idx on public.blocked_slots (starts_at, ends_at);
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.admin_users where user_id = auth.uid()
+  );
+$$;
+
+alter table public.admin_users enable row level security;
+alter table public.settings enable row level security;
+alter table public.services enable row level security;
+alter table public.weekly_rules enable row level security;
+alter table public.date_overrides enable row level security;
+alter table public.blocked_slots enable row level security;
+alter table public.bookings enable row level security;
+alter table public.booking_items enable row level security;
+alter table public.weekend_alerts enable row level security;
+alter table public.expenses enable row level security;
+
+drop policy if exists "admin ve o proprio acesso" on public.admin_users;
+create policy "admin ve o proprio acesso" on public.admin_users
+  for select to authenticated using (auth.uid() = user_id);
+
+drop policy if exists "publico le configurações" on public.settings;
+create policy "publico le configurações" on public.settings
+  for select to anon, authenticated using (true);
+drop policy if exists "admin gerencia configurações" on public.settings;
+create policy "admin gerencia configurações" on public.settings
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "publico le serviços ativos" on public.services;
+create policy "publico le serviços ativos" on public.services
+  for select to anon, authenticated using (active or public.is_admin());
+drop policy if exists "admin gerencia serviços" on public.services;
+create policy "admin gerencia serviços" on public.services
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "publico le regras semanais" on public.weekly_rules;
+create policy "publico le regras semanais" on public.weekly_rules
+  for select to anon, authenticated using (true);
+drop policy if exists "admin gerencia regras semanais" on public.weekly_rules;
+create policy "admin gerencia regras semanais" on public.weekly_rules
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "publico le datas especiais" on public.date_overrides;
+create policy "publico le datas especiais" on public.date_overrides
+  for select to anon, authenticated using (true);
+drop policy if exists "admin gerencia datas especiais" on public.date_overrides;
+create policy "admin gerencia datas especiais" on public.date_overrides
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "admin gerencia bloqueios" on public.blocked_slots;
+create policy "admin gerencia bloqueios" on public.blocked_slots
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "admin gerencia agendamentos" on public.bookings;
+create policy "admin gerencia agendamentos" on public.bookings
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "admin gerencia itens" on public.booking_items;
+create policy "admin gerencia itens" on public.booking_items
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "admin gerencia alertas" on public.weekend_alerts;
+create policy "admin gerencia alertas" on public.weekend_alerts
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "admin gerencia despesas" on public.expenses;
+create policy "admin gerencia despesas" on public.expenses
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+revoke all on all tables in schema public from anon;
+grant select on public.settings, public.services,
+  public.weekly_rules, public.date_overrides to anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage on schema public to anon, authenticated;
+
+create or replace function public.expire_holds()
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.bookings
+  set status = 'expired', updated_at = now()
+  where status = 'hold' and hold_expires_at is not null and hold_expires_at < now();
+$$;
+revoke all on function public.expire_holds() from public, anon, authenticated;
+
+create or replace function public.day_schedule(p_date date)
+returns table (is_open boolean, start_time time, end_time time, slot_minutes int)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    coalesce(o.is_open, w.is_open, false),
+    coalesce(o.start_time, w.start_time, '08:00'::time),
+    coalesce(o.end_time, w.end_time, '18:00'::time),
+    coalesce(w.slot_minutes, 60)
+  from (select 1) as base
+  left join public.weekly_rules w
+    on w.weekday = extract(dow from p_date)::int
+  left join public.date_overrides o on o.date = p_date;
+$$;
+revoke all on function public.day_schedule(date) from public, anon, authenticated;
+
+create or replace function public.get_availability(p_date date)
+returns table (slot_start timestamptz, slot_end timestamptz, is_available boolean)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  sched record;
+  slot_start_local timestamp;
+  slot_end_local timestamp;
+begin
+  perform public.expire_holds();
+  select * into sched from public.day_schedule(p_date);
+  if not sched.is_open then
+    return;
+  end if;
+
+  slot_start_local := p_date + sched.start_time;
+  while slot_start_local + make_interval(mins => sched.slot_minutes)
+        <= p_date + sched.end_time loop
+    slot_end_local := slot_start_local + make_interval(mins => sched.slot_minutes);
+    slot_start := slot_start_local at time zone 'America/Sao_Paulo';
+    slot_end := slot_end_local at time zone 'America/Sao_Paulo';
+    is_available :=
+      slot_start > now()
+      and not exists (
+        select 1 from public.bookings b
+        where b.status in ('hold', 'awaiting_confirmation', 'confirmed')
+          and tstzrange(b.starts_at, b.ends_at) && tstzrange(slot_start, slot_end)
+      )
+      and not exists (
+        select 1 from public.blocked_slots bs
+        where tstzrange(bs.starts_at, bs.ends_at) && tstzrange(slot_start, slot_end)
+      );
+    return next;
+    slot_start_local := slot_end_local;
+  end loop;
+end;
+$$;
+grant execute on function public.get_availability(date) to anon, authenticated;
+
+create or replace function public.create_booking(
+  p_client_name text,
+  p_client_whatsapp text,
+  p_booking_type text,
+  p_service_ids uuid[],
+  p_starts_at timestamptz,
+  p_symptoms jsonb default '{}'::jsonb,
+  p_notes text default ''
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  cfg record;
+  sched record;
+  phone text := regexp_replace(coalesce(p_client_whatsapp, ''), '\D', '', 'g');
+  sessions int;
+  subtotal_value numeric(10,2);
+  discount_pct numeric(5,2);
+  discount_value numeric(10,2);
+  total_value numeric(10,2);
+  deposit_value numeric(10,2);
+  summary text;
+  local_date date;
+  local_time time;
+  new_booking public.bookings%rowtype;
+begin
+  perform public.expire_holds();
+  select * into cfg from public.settings where id = 1;
+
+  if length(trim(coalesce(p_client_name, ''))) < 2 then
+    raise exception 'Informe seu nome.';
+  end if;
+  if length(phone) < 10 or length(phone) > 13 then
+    raise exception 'Informe um WhatsApp válido com DDD.';
+  end if;
+  if p_booking_type not in ('single', 'package') then
+    raise exception 'Tipo de agendamento inválido.';
+  end if;
+
+  sessions := coalesce(array_length(p_service_ids, 1), 0);
+  if p_booking_type = 'single' and sessions <> 1 then
+    raise exception 'Escolha uma massagem.';
+  end if;
+  if p_booking_type = 'package' and (sessions < 2 or sessions > 12) then
+    raise exception 'O pacote precisa ter de 2 a 12 sessões.';
+  end if;
+  if p_starts_at <= now() then
+    raise exception 'Escolha um horário futuro.';
+  end if;
+
+  local_date := (p_starts_at at time zone 'America/Sao_Paulo')::date;
+  local_time := (p_starts_at at time zone 'America/Sao_Paulo')::time;
+  select * into sched from public.day_schedule(local_date);
+  if not sched.is_open
+     or local_time < sched.start_time
+     or local_time + make_interval(mins => sched.slot_minutes) > sched.end_time
+     or extract(epoch from (local_time - sched.start_time))::int
+        % (sched.slot_minutes * 60) <> 0 then
+    raise exception 'Este horário não esta disponivel.';
+  end if;
+  if exists (
+    select 1 from public.blocked_slots bs
+    where tstzrange(bs.starts_at, bs.ends_at) &&
+      tstzrange(p_starts_at, p_starts_at + make_interval(mins => sched.slot_minutes))
+  ) then
+    raise exception 'Este horário não esta disponivel.';
+  end if;
+
+  select coalesce(sum(s.price), 0),
+         string_agg(s.name, ' + ' order by x.ord)
+    into subtotal_value, summary
+  from unnest(p_service_ids) with ordinality as x(service_id, ord)
+  join public.services s on s.id = x.service_id and s.active;
+
+  if summary is null or (
+    select count(*) from unnest(p_service_ids) as x(service_id)
+    join public.services s on s.id = x.service_id and s.active
+  ) <> sessions then
+    raise exception 'Uma das massagens escolhidas não esta disponivel.';
+  end if;
+
+  discount_pct := case
+    when sessions >= 4 then 10
+    when sessions = 3 then 7.5
+    when sessions = 2 then 5
+    else 0
+  end;
+  discount_value := round(subtotal_value * discount_pct / 100, 2);
+  total_value := subtotal_value - discount_value;
+  deposit_value := case when p_booking_type = 'package' then 100 else 50 end;
+  if deposit_value > total_value then
+    deposit_value := total_value;
+  end if;
+
+  begin
+    insert into public.bookings (
+      client_name, client_whatsapp, booking_type, service_summary,
+      sessions_count, subtotal, discount_percent, discount_amount,
+      total_amount, deposit_amount, balance_amount, starts_at, ends_at,
+      status, symptoms, notes, hold_expires_at
+    ) values (
+      trim(p_client_name), phone, p_booking_type, summary,
+      sessions, subtotal_value, discount_pct, discount_value,
+      total_value, deposit_value, total_value - deposit_value,
+      p_starts_at, p_starts_at + make_interval(mins => sched.slot_minutes),
+      'hold', coalesce(p_symptoms, '{}'::jsonb), coalesce(p_notes, ''),
+      now() + make_interval(mins => coalesce(cfg.hold_minutes, 30))
+    )
+    returning * into new_booking;
+  exception when exclusion_violation then
+    raise exception 'Este horário acabou de ser reservado. Escolha outro.';
+  end;
+
+  insert into public.booking_items (booking_id, service_id, service_name, price)
+  select new_booking.id, s.id, s.name, s.price
+  from unnest(p_service_ids) as x(service_id)
+  join public.services s on s.id = x.service_id;
+
+  return jsonb_build_object(
+    'id', new_booking.id,
+    'public_token', new_booking.public_token,
+    'status', new_booking.status,
+    'starts_at', new_booking.starts_at,
+    'hold_expires_at', new_booking.hold_expires_at,
+    'service_summary', new_booking.service_summary,
+    'subtotal', new_booking.subtotal,
+    'discount_percent', new_booking.discount_percent,
+    'discount_amount', new_booking.discount_amount,
+    'total_amount', new_booking.total_amount,
+    'deposit_amount', new_booking.deposit_amount,
+    'balance_amount', new_booking.balance_amount
+  );
+end;
+$$;
+grant execute on function public.create_booking(
+  text, text, text, uuid[], timestamptz, jsonb, text
+) to anon, authenticated;
+
+-- A cliente avisar que pagou NAO confirma a reserva.
+-- So muda para aguardando a profissional conferir na Ton.
+create or replace function public.report_payment(p_token uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  b public.bookings%rowtype;
+begin
+  perform public.expire_holds();
+  update public.bookings
+  set status = 'awaiting_confirmation',
+      payment_reported_at = coalesce(payment_reported_at, now()),
+      updated_at = now()
+  where public_token = p_token and status in ('hold', 'awaiting_confirmation')
+  returning * into b;
+
+  if b.id is null then
+    select * into b from public.bookings where public_token = p_token;
+    if b.id is null then
+      raise exception 'Agendamento não encontrado.';
+    end if;
+    if b.status = 'expired' then
+      raise exception 'O prazo do sinal acabou. Faça um novo agendamento.';
+    end if;
+  end if;
+  return jsonb_build_object('status', b.status, 'starts_at', b.starts_at);
+end;
+$$;
+grant execute on function public.report_payment(uuid) to anon, authenticated;
+
+create or replace function public.confirm_client_whatsapp(
+  p_token uuid,
+  p_whatsapp text,
+  p_consent boolean
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  phone text := regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g');
+  b public.bookings%rowtype;
+begin
+  if length(phone) < 10 or length(phone) > 13 then
+    raise exception 'Informe um WhatsApp válido com DDD.';
+  end if;
+  if not coalesce(p_consent, false) then
+    raise exception 'Autorize o envio da confirmação e dos lembretes.';
+  end if;
+  update public.bookings
+  set client_whatsapp = phone,
+      whatsapp_confirmed = true,
+      whatsapp_consent = true,
+      updated_at = now()
+  where public_token = p_token
+    and status in ('hold', 'awaiting_confirmation', 'confirmed')
+  returning * into b;
+  if b.id is null then
+    raise exception 'Agendamento não encontrado ou já encerrado.';
+  end if;
+  return jsonb_build_object('status', b.status, 'whatsapp_confirmed', true);
+end;
+$$;
+grant execute on function public.confirm_client_whatsapp(uuid, text, boolean)
+  to anon, authenticated;
+
+create or replace function public.get_booking_status(p_token uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  b public.bookings%rowtype;
+begin
+  perform public.expire_holds();
+  select * into b from public.bookings where public_token = p_token;
+  if b.id is null then
+    raise exception 'Agendamento não encontrado.';
+  end if;
+  return jsonb_build_object(
+    'status', b.status,
+    'starts_at', b.starts_at,
+    'service_summary', b.service_summary,
+    'deposit_amount', b.deposit_amount,
+    'balance_amount', b.balance_amount
+  );
+end;
+$$;
+grant execute on function public.get_booking_status(uuid) to anon, authenticated;
+
+create or replace function public.create_weekend_alert(
+  p_client_name text,
+  p_client_whatsapp text,
+  p_weekend_start date,
+  p_preferred_day text,
+  p_preferred_period text default 'qualquer',
+  p_service_name text default '',
+  p_consent boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  phone text := regexp_replace(coalesce(p_client_whatsapp, ''), '\D', '', 'g');
+  total int;
+  threshold int;
+begin
+  if length(trim(coalesce(p_client_name, ''))) < 2 then
+    raise exception 'Informe seu nome.';
+  end if;
+  if length(phone) < 10 or length(phone) > 13 then
+    raise exception 'Informe um WhatsApp válido com DDD.';
+  end if;
+  if extract(dow from p_weekend_start) <> 6 then
+    raise exception 'Escolha um fim de semana válido.';
+  end if;
+  if p_preferred_day not in ('sabado', 'domingo', 'qualquer') then
+    raise exception 'Escolha sábado, domingo ou qualquer um.';
+  end if;
+  if not coalesce(p_consent, false) then
+    raise exception 'Autorize o contato pelo WhatsApp.';
+  end if;
+
+  insert into public.weekend_alerts (
+    client_name, client_whatsapp, weekend_start, preferred_day,
+    preferred_period, service_name, consent, status
+  ) values (
+    trim(p_client_name), phone, p_weekend_start, p_preferred_day,
+    coalesce(nullif(p_preferred_period, ''), 'qualquer'),
+    coalesce(p_service_name, ''), true, 'waiting'
+  )
+  on conflict (client_whatsapp, weekend_start) do update
+  set client_name = excluded.client_name,
+      preferred_day = excluded.preferred_day,
+      preferred_period = excluded.preferred_period,
+      service_name = excluded.service_name,
+      consent = true,
+      status = 'waiting';
+
+  select count(*) into total from public.weekend_alerts
+  where weekend_start = p_weekend_start and status = 'waiting';
+  select weekend_alert_threshold into threshold from public.settings where id = 1;
+
+  return jsonb_build_object(
+    'ok', true,
+    'interested_count', total,
+    'threshold', coalesce(threshold, 3),
+    'threshold_reached', total >= coalesce(threshold, 3)
+  );
+end;
+$$;
+grant execute on function public.create_weekend_alert(
+  text, text, date, text, text, text, boolean
+) to anon, authenticated;
+
+create or replace function public.admin_confirm_booking(p_booking_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  b public.bookings%rowtype;
+begin
+  if not public.is_admin() then
+    raise exception 'Acesso negado.';
+  end if;
+  update public.bookings
+  set status = 'confirmed', confirmed_at = now(),
+      hold_expires_at = null, updated_at = now()
+  where id = p_booking_id and status in ('hold', 'awaiting_confirmation')
+  returning * into b;
+  if b.id is null then
+    raise exception 'Agendamento não esta aguardando confirmação.';
+  end if;
+  return jsonb_build_object('status', b.status, 'confirmed_at', b.confirmed_at);
+end;
+$$;
+grant execute on function public.admin_confirm_booking(uuid) to authenticated;
+
+create or replace function public.admin_set_booking_status(
+  p_booking_id uuid,
+  p_status text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  b public.bookings%rowtype;
+begin
+  if not public.is_admin() then
+    raise exception 'Acesso negado.';
+  end if;
+  if p_status not in ('rejected', 'cancelled', 'completed') then
+    raise exception 'Status inválido.';
+  end if;
+  update public.bookings
+  set status = p_status, updated_at = now()
+  where id = p_booking_id
+    and status not in ('expired', 'rejected', 'cancelled', 'completed')
+  returning * into b;
+  if b.id is null then
+    raise exception 'Agendamento não encontrado ou já encerrado.';
+  end if;
+  return jsonb_build_object('status', b.status);
+end;
+$$;
+grant execute on function public.admin_set_booking_status(uuid, text) to authenticated;
+
+create or replace function public.admin_reschedule_booking(
+  p_booking_id uuid,
+  p_starts_at timestamptz
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  b public.bookings%rowtype;
+  duration interval;
+begin
+  if not public.is_admin() then
+    raise exception 'Acesso negado.';
+  end if;
+  select ends_at - starts_at into duration
+  from public.bookings where id = p_booking_id;
+  if duration is null then
+    raise exception 'Agendamento não encontrado.';
+  end if;
+  begin
+    update public.bookings
+    set starts_at = p_starts_at, ends_at = p_starts_at + duration,
+        updated_at = now()
+    where id = p_booking_id
+      and status in ('hold', 'awaiting_confirmation', 'confirmed')
+    returning * into b;
+  exception when exclusion_violation then
+    raise exception 'Já existe agendamento neste horário.';
+  end;
+  if b.id is null then
+    raise exception 'Este agendamento não pode ser remarcado.';
+  end if;
+  return jsonb_build_object('status', b.status, 'starts_at', b.starts_at);
+end;
+$$;
+grant execute on function public.admin_reschedule_booking(uuid, timestamptz)
+  to authenticated;
+
+insert into public.settings (
+  id, business_name, address, professional_whatsapp,
+  ton_link_single, ton_link_package, weekend_alert_threshold,
+  hold_minutes, space_percent
+) values (
+  1,
+  'Carolyne Alves - Bem Estar',
+  'Avenida Barão Homem de Melo, 1911 - Jardim América',
+  '31991053594',
+  'https://payment-link-v3.ton.com.br/pl_egO1GjLqoRPaZDGUW1UgAYdvz8MmNVE5',
+  'https://payment-link-v3.ton.com.br/pl_L0j4Dk7NzpwOBJGiMYTqPOKXQGbJR28l',
+  3, 30, 30
+)
+on conflict (id) do nothing;
+
+insert into public.services (slug, name, description, duration_minutes, price, sort_order)
+values
+  ('drenagem-linfatica', 'Drenagem Linfática',
+   'Movimentos leves que ajudam na sensação de inchaço e peso, principalmente nas pernas.', 60, 200, 1),
+  ('pedras-quentes', 'Pedras Quentes',
+   'Calor das pedras para relaxamento profundo e alívio da sensação de tensão.', 60, 180, 2),
+  ('massagem-relaxante', 'Massagem Relaxante',
+   'Massagem no corpo todo para relaxar, aliviar a tensão e desacelerar.', 60, 180, 3),
+  ('ventosaterapia', 'Ventosaterapia',
+   'Ventosas em pontos de tensão. Podem ficar marcas temporárias na pele.', 60, 180, 4),
+  ('bambuterapia', 'Bambuterapia',
+   'Bambus com pressão firme para trabalhar tensões musculares.', 60, 180, 5)
+on conflict (slug) do nothing;
+
+insert into public.weekly_rules (weekday, is_open, start_time, end_time, slot_minutes)
+values
+  (0, false, '08:00', '18:00', 60),
+  (1, true,  '08:00', '18:00', 60),
+  (2, true,  '08:00', '18:00', 60),
+  (3, true,  '08:00', '18:00', 60),
+  (4, true,  '08:00', '18:00', 60),
+  (5, true,  '08:00', '18:00', 60),
+  (6, false, '08:00', '18:00', 60)
+on conflict (weekday) do nothing;
