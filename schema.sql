@@ -1,6 +1,24 @@
--- Carolyne Alves - Bem Estar
--- Rode este arquivo inteiro no SQL Editor do Supabase.
--- Ele cria tabelas, segurança (RLS), funções e os dados iniciais.
+-- ============================================================
+-- Carolyne Alves - Bem Estar: schema completo e atualizado
+-- (substitui o supabase/schema.sql no GitHub)
+--
+-- Banco novo: rode este arquivo inteiro no SQL Editor do Supabase.
+-- Depois crie a usuaria da profissional em
+-- Authentication > Users > Add user (marque Auto Confirm User),
+-- desligue "Allow new users to sign up" em
+-- Authentication > Sign In / Providers e autorize o painel:
+--
+--   insert into public.admin_users (user_id, email)
+--   select id, email from auth.users
+--   where lower(email) = lower('email-da-profissional@exemplo.com')
+--   on conflict (user_id) do update set email = excluded.email;
+--
+-- Este arquivo tambem pode ser rodado de novo num banco que ja
+-- existe: ele recria funcoes, policies e permissoes (grants) sem
+-- apagar dados nem sobrescrever configuracoes do painel.
+-- ============================================================
+
+begin;
 
 create table if not exists public.admin_users (
   user_id uuid primary key references auth.users (id) on delete cascade,
@@ -141,6 +159,8 @@ as $$
     select 1 from public.admin_users where user_id = auth.uid()
   );
 $$;
+revoke all on function public.is_admin() from public, anon, authenticated;
+grant execute on function public.is_admin() to anon, authenticated;
 
 alter table public.admin_users enable row level security;
 alter table public.settings enable row level security;
@@ -153,64 +173,97 @@ alter table public.booking_items enable row level security;
 alter table public.weekend_alerts enable row level security;
 alter table public.expenses enable row level security;
 
+-- Painel: a profissional logada le a propria linha de autorizacao.
 drop policy if exists "admin ve o proprio acesso" on public.admin_users;
-create policy "admin ve o proprio acesso" on public.admin_users
+drop policy if exists "admin_users_select_own" on public.admin_users;
+create policy "admin_users_select_own" on public.admin_users
   for select to authenticated using (auth.uid() = user_id);
 
+-- Leitura publica (site): configuracoes, servicos ativos, regras e datas.
 drop policy if exists "publico le configurações" on public.settings;
-create policy "publico le configurações" on public.settings
+drop policy if exists "settings_public_select" on public.settings;
+create policy "settings_public_select" on public.settings
   for select to anon, authenticated using (true);
 drop policy if exists "admin gerencia configurações" on public.settings;
-create policy "admin gerencia configurações" on public.settings
+drop policy if exists "settings_admin_all" on public.settings;
+create policy "settings_admin_all" on public.settings
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "publico le serviços ativos" on public.services;
-create policy "publico le serviços ativos" on public.services
+drop policy if exists "services_public_select" on public.services;
+create policy "services_public_select" on public.services
   for select to anon, authenticated using (active or public.is_admin());
 drop policy if exists "admin gerencia serviços" on public.services;
-create policy "admin gerencia serviços" on public.services
+drop policy if exists "services_admin_all" on public.services;
+create policy "services_admin_all" on public.services
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "publico le regras semanais" on public.weekly_rules;
-create policy "publico le regras semanais" on public.weekly_rules
+drop policy if exists "weekly_rules_public_select" on public.weekly_rules;
+create policy "weekly_rules_public_select" on public.weekly_rules
   for select to anon, authenticated using (true);
 drop policy if exists "admin gerencia regras semanais" on public.weekly_rules;
-create policy "admin gerencia regras semanais" on public.weekly_rules
+drop policy if exists "weekly_rules_admin_all" on public.weekly_rules;
+create policy "weekly_rules_admin_all" on public.weekly_rules
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "publico le datas especiais" on public.date_overrides;
-create policy "publico le datas especiais" on public.date_overrides
+drop policy if exists "date_overrides_public_select" on public.date_overrides;
+create policy "date_overrides_public_select" on public.date_overrides
   for select to anon, authenticated using (true);
 drop policy if exists "admin gerencia datas especiais" on public.date_overrides;
-create policy "admin gerencia datas especiais" on public.date_overrides
+drop policy if exists "date_overrides_admin_all" on public.date_overrides;
+create policy "date_overrides_admin_all" on public.date_overrides
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
+-- Dados pessoais/financeiros: somente a profissional autorizada.
 drop policy if exists "admin gerencia bloqueios" on public.blocked_slots;
-create policy "admin gerencia bloqueios" on public.blocked_slots
+drop policy if exists "blocked_slots_admin_all" on public.blocked_slots;
+create policy "blocked_slots_admin_all" on public.blocked_slots
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "admin gerencia agendamentos" on public.bookings;
-create policy "admin gerencia agendamentos" on public.bookings
+drop policy if exists "bookings_admin_all" on public.bookings;
+create policy "bookings_admin_all" on public.bookings
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "admin gerencia itens" on public.booking_items;
-create policy "admin gerencia itens" on public.booking_items
+drop policy if exists "booking_items_admin_all" on public.booking_items;
+create policy "booking_items_admin_all" on public.booking_items
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "admin gerencia alertas" on public.weekend_alerts;
-create policy "admin gerencia alertas" on public.weekend_alerts
+drop policy if exists "weekend_alerts_admin_all" on public.weekend_alerts;
+create policy "weekend_alerts_admin_all" on public.weekend_alerts
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
 drop policy if exists "admin gerencia despesas" on public.expenses;
-create policy "admin gerencia despesas" on public.expenses
+drop policy if exists "expenses_admin_all" on public.expenses;
+create policy "expenses_admin_all" on public.expenses
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
+-- Permissoes de tabela (sem isto a API responde "permission denied").
+-- anon = visitante do site: le so o que e publico. Agendar, avisar
+-- pagamento, confirmar WhatsApp e alerta de fim de semana acontecem
+-- pelas funcoes (RPC) abaixo, que validam os dados antes de gravar.
+grant usage on schema public to anon, authenticated;
 revoke all on all tables in schema public from anon;
 grant select on public.settings, public.services,
   public.weekly_rules, public.date_overrides to anon;
-grant select, insert, update, delete on all tables in schema public to authenticated;
-grant usage on schema public to anon, authenticated;
 
+-- authenticated = profissional logada: o RLS acima limita tudo a quem
+-- esta em admin_users. Em admin_users ela so le a propria linha.
+revoke all on all tables in schema public from authenticated;
+grant select on public.admin_users to authenticated;
+grant select, insert, update, delete on
+  public.settings, public.services, public.weekly_rules,
+  public.date_overrides, public.blocked_slots, public.bookings,
+  public.booking_items, public.weekend_alerts, public.expenses
+  to authenticated;
+
+-- Funcoes usadas pelo site (RPC). expire_holds e day_schedule sao
+-- internas: so as outras funcoes, que rodam como dona do banco,
+-- chamam as duas. As de admin exigem login e conferem is_admin().
 create or replace function public.expire_holds()
 returns void
 language sql
@@ -281,6 +334,7 @@ begin
   end loop;
 end;
 $$;
+revoke all on function public.get_availability(date) from public, anon, authenticated;
 grant execute on function public.get_availability(date) to anon, authenticated;
 
 create or replace function public.create_booking(
@@ -420,12 +474,9 @@ begin
   );
 end;
 $$;
-grant execute on function public.create_booking(
-  text, text, text, uuid[], timestamptz, jsonb, text
-) to anon, authenticated;
+revoke all on function public.create_booking(text, text, text, uuid[], timestamptz, jsonb, text) from public, anon, authenticated;
+grant execute on function public.create_booking(text, text, text, uuid[], timestamptz, jsonb, text) to anon, authenticated;
 
--- A cliente avisar que pagou NAO confirma a reserva.
--- So muda para aguardando a profissional conferir na Ton.
 create or replace function public.report_payment(p_token uuid)
 returns jsonb
 language plpgsql
@@ -455,6 +506,7 @@ begin
   return jsonb_build_object('status', b.status, 'starts_at', b.starts_at);
 end;
 $$;
+revoke all on function public.report_payment(uuid) from public, anon, authenticated;
 grant execute on function public.report_payment(uuid) to anon, authenticated;
 
 create or replace function public.confirm_client_whatsapp(
@@ -491,8 +543,8 @@ begin
   return jsonb_build_object('status', b.status, 'whatsapp_confirmed', true);
 end;
 $$;
-grant execute on function public.confirm_client_whatsapp(uuid, text, boolean)
-  to anon, authenticated;
+revoke all on function public.confirm_client_whatsapp(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.confirm_client_whatsapp(uuid, text, boolean) to anon, authenticated;
 
 create or replace function public.get_booking_status(p_token uuid)
 returns jsonb
@@ -517,6 +569,7 @@ begin
   );
 end;
 $$;
+revoke all on function public.get_booking_status(uuid) from public, anon, authenticated;
 grant execute on function public.get_booking_status(uuid) to anon, authenticated;
 
 create or replace function public.create_weekend_alert(
@@ -582,9 +635,8 @@ begin
   );
 end;
 $$;
-grant execute on function public.create_weekend_alert(
-  text, text, date, text, text, text, boolean
-) to anon, authenticated;
+revoke all on function public.create_weekend_alert(text, text, date, text, text, text, boolean) from public, anon, authenticated;
+grant execute on function public.create_weekend_alert(text, text, date, text, text, text, boolean) to anon, authenticated;
 
 create or replace function public.admin_confirm_booking(p_booking_id uuid)
 returns jsonb
@@ -609,6 +661,7 @@ begin
   return jsonb_build_object('status', b.status, 'confirmed_at', b.confirmed_at);
 end;
 $$;
+revoke all on function public.admin_confirm_booking(uuid) from public, anon, authenticated;
 grant execute on function public.admin_confirm_booking(uuid) to authenticated;
 
 create or replace function public.admin_set_booking_status(
@@ -640,6 +693,7 @@ begin
   return jsonb_build_object('status', b.status);
 end;
 $$;
+revoke all on function public.admin_set_booking_status(uuid, text) from public, anon, authenticated;
 grant execute on function public.admin_set_booking_status(uuid, text) to authenticated;
 
 create or replace function public.admin_reschedule_booking(
@@ -679,9 +733,11 @@ begin
   return jsonb_build_object('status', b.status, 'starts_at', b.starts_at);
 end;
 $$;
-grant execute on function public.admin_reschedule_booking(uuid, timestamptz)
-  to authenticated;
+revoke all on function public.admin_reschedule_booking(uuid, timestamptz) from public, anon, authenticated;
+grant execute on function public.admin_reschedule_booking(uuid, timestamptz) to authenticated;
 
+-- Dados iniciais. "on conflict do nothing": nao sobrescreve nada que
+-- ja exista nem alteracoes feitas no painel.
 insert into public.settings (
   id, business_name, address, professional_whatsapp,
   ton_link_single, ton_link_package, weekend_alert_threshold,
@@ -721,3 +777,8 @@ values
   (5, true,  '08:00', '18:00', 60),
   (6, false, '08:00', '18:00', 60)
 on conflict (weekday) do nothing;
+
+-- Faz a API do Supabase enxergar tabelas e funcoes na hora.
+notify pgrst, 'reload schema';
+
+commit;
