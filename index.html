@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Carolyne Alves - Bem Estar | Massoterapia</title>
+  <meta name="description" content="Agende sua massagem: drenagem linfática, pedras quentes, massagem relaxante, ventosaterapia e bambuterapia.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="container topo-interno">
+      <a class="marca" href="#inicio">
+        <span class="marca-icone">✿</span>
+        <span>
+          <strong id="nome-espaco-topo">Carolyne Alves</strong>
+          <small>Bem Estar · Massoterapia</small>
+        </span>
+      </a>
+      <nav class="menu">
+        <a href="#servicos">Massagens</a>
+        <a href="#sentindo">O que sinto hoje</a>
+        <a href="#agendar">Agendar</a>
+        <a href="#fim-de-semana">Fim de semana</a>
+        <button class="botao botao-claro botao-pequeno" id="abrir-login" type="button">Área da profissional</button>
+      </nav>
+    </div>
+  </header>
+
+  <div class="aviso-config container" id="aviso-config" hidden>
+    <strong>Site ainda não conectado ao Supabase.</strong>
+    Preencha o arquivo <code>config.js</code> seguindo o README para ativar
+    agendamentos reais, agenda e login da profissional.
+  </div>
+
+  <main id="inicio">
+    <section class="hero container">
+      <div class="hero-texto">
+        <p class="selo">Massoterapia e bem-estar</p>
+        <h1>Um tempo para o seu corpo respirar.</h1>
+        <p class="hero-sub">
+          Conte o que você está sentindo, receba a indicação da massagem mais
+          adequada e reserve seu horário com sinal. Simples, sem cadastro.
+        </p>
+        <div class="hero-acoes">
+          <a class="botao botao-principal" href="#sentindo">Descobrir minha massagem</a>
+          <a class="botao botao-claro" href="#agendar">Já sei o que quero</a>
+        </div>
+        <ul class="hero-info">
+          <li>🕗 <span id="hero-horario">Segunda a sexta, das 08h às 18h</span></li>
+          <li>📍 <span id="hero-endereco">Avenida Barão Homem de Melo, 1911 - Jardim América</span></li>
+          <li>💳 Pix e cartão · taxa do cartão por conta da cliente</li>
+        </ul>
+      </div>
+      <div class="hero-cartao" aria-hidden="true">
+        <div class="hero-circulo">✿</div>
+        <p class="hero-frase">“Cuidar de você também é um compromisso.”</p>
+        <p class="hero-assinatura">Carolyne Alves</p>
+      </div>
+    </section>
+
+    <section class="secao container" id="servicos">
+      <h2>Massagens e valores</h2>
+      <p class="secao-sub">Todas as sessões têm 1 hora. Monte um pacote e ganhe desconto:
+        2 sessões 5% · 3 sessões 7,5% · 4 ou mais 10%.</p>
+      <div class="grade-servicos" id="grade-servicos"></div>
+    </section>
+
+    <section class="secao container" id="sentindo">
+      <div class="cartao cartao-grande">
+        <h2>O que você está sentindo hoje?</h2>
+        <p class="secao-sub">Marque o que combina com você. A gente indica a massagem
+          mais adequada, com valor e explicação. Não é diagnóstico: é uma indicação
+          para você conversar com a profissional.</p>
+
+        <fieldset>
+          <legend>Como você está?</legend>
+          <div class="opcoes" id="opcoes-sintomas"></div>
+        </fieldset>
+
+        <div class="duas-colunas">
+          <fieldset>
+            <legend>Intensidade do desconforto</legend>
+            <div class="opcoes opcoes-linha" id="opcoes-intensidade"></div>
+          </fieldset>
+          <fieldset>
+            <legend>Pressão que você prefere</legend>
+            <div class="opcoes opcoes-linha" id="opcoes-pressao"></div>
+          </fieldset>
+        </div>
+
+        <fieldset>
+          <legend>Alguma destas situações? (para sua segurança)</legend>
+          <div class="opcoes" id="opcoes-cuidados"></div>
+        </fieldset>
+
+        <label class="campo">
+          <span>Quer contar mais alguma coisa? (opcional)</span>
+          <textarea id="quiz-observacao" rows="2" placeholder="Ex.: trabalho sentada o dia todo e sinto o pescoço pesado."></textarea>
+        </label>
+
+        <button class="botao botao-principal" id="ver-indicacao" type="button">Ver minha indicação</button>
+        <div id="resultado-indicacao" class="indicacao" hidden></div>
+      </div>
+    </section>
+
+    <section class="secao container" id="agendar">
+      <div class="cartao cartao-grande">
+        <h2>Agendar horário</h2>
+        <p class="secao-sub">A reserva só fica garantida depois do pagamento do sinal
+          e da confirmação da profissional.</p>
+
+        <div id="etapa-escolha">
+          <div class="abas" role="tablist">
+            <button class="aba ativa" id="aba-avulsa" type="button">Massagem avulsa</button>
+            <button class="aba" id="aba-pacote" type="button">Pacote com desconto</button>
+          </div>
+
+          <div id="escolha-avulsa">
+            <p class="rotulo">1. Escolha a massagem</p>
+            <div class="lista-escolha" id="lista-avulsa"></div>
+          </div>
+
+          <div id="escolha-pacote" hidden>
+            <p class="rotulo">1. Monte seu pacote (pode misturar massagens)</p>
+            <div class="lista-escolha" id="lista-pacote"></div>
+            <p class="dica">Você agenda agora a primeira sessão. As próximas são
+              combinadas com a Carolyne. O restante do pacote é pago na primeira sessão.</p>
+          </div>
+
+          <p class="rotulo">2. Escolha o dia</p>
+          <label class="campo campo-data">
+            <span>Data</span>
+            <input type="date" id="data-agendamento">
+          </label>
+          <p class="dica" id="mensagem-dia"></p>
+          <div class="grade-horarios" id="grade-horarios"></div>
+
+          <p class="rotulo">3. Seus dados</p>
+          <div class="duas-colunas">
+            <label class="campo">
+              <span>Seu nome</span>
+              <input type="text" id="cliente-nome" autocomplete="name" placeholder="Nome e sobrenome">
+            </label>
+            <label class="campo">
+              <span>Seu WhatsApp com DDD</span>
+              <input type="tel" id="cliente-whatsapp" autocomplete="tel" placeholder="(31) 99999-9999">
+            </label>
+          </div>
+          <label class="campo">
+            <span>Observação para a profissional (opcional)</span>
+            <textarea id="cliente-observacao" rows="2"></textarea>
+          </label>
+        </div>
+
+        <aside class="resumo" id="resumo-agendamento"></aside>
+
+        <div class="politicas">
+          <h3>Como funciona o pagamento</h3>
+          <ul>
+            <li><strong>Reserva mediante sinal:</strong> R$ 50 na massagem avulsa e
+              R$ 100 no pacote, pelo link de pagamento da Ton.</li>
+            <li><strong>Restante:</strong> na avulsa, pago na sessão atendida.
+              No pacote, todo o restante é pago na <strong>primeira sessão</strong>.</li>
+            <li><strong>Formas de pagamento:</strong> Pix e cartão.
+              A <strong>taxa do cartão é sempre por conta da cliente</strong>.</li>
+            <li>O horário fica segurado por <strong>30 minutos</strong> enquanto você
+              paga o sinal. Depois disso, ele volta para a agenda.</li>
+            <li>A confirmação chega no seu WhatsApp somente depois que a profissional
+              conferir o sinal. Apertar “já paguei” não confirma sozinho.</li>
+          </ul>
+          <label class="aceite">
+            <input type="checkbox" id="aceite-politicas">
+            <span>Li e concordo com as regras do sinal e do pagamento do restante.</span>
+          </label>
+        </div>
+
+        <button class="botao botao-principal botao-largo" id="reservar-horario" type="button">
+          Reservar e pagar o sinal
+        </button>
+        <p class="erro" id="erro-agendamento" role="alert"></p>
+
+        <div id="etapa-pagamento" class="etapa-final" hidden>
+          <h3>Horário segurado para você ⏳</h3>
+          <p id="texto-pagamento"></p>
+          <p class="contagem" id="contagem-sinal"></p>
+          <a class="botao botao-principal botao-largo" id="link-ton" href="#" target="_blank" rel="noopener">
+            Pagar o sinal agora
+          </a>
+          <button class="botao botao-claro botao-largo" id="ja-paguei" type="button">
+            Já paguei o sinal
+          </button>
+          <p class="dica">Depois de pagar, volte aqui e aperte “Já paguei o sinal”.
+            Isso apenas avisa a profissional para conferir: a confirmação só vem
+            depois que ela confirmar o recebimento.</p>
+        </div>
+
+        <div id="etapa-whatsapp" class="etapa-final" hidden>
+          <h3>Último passo: seu WhatsApp</h3>
+          <p>Confira o número que vai receber a confirmação e os lembretes,
+            <strong>depois</strong> que a profissional confirmar o sinal.</p>
+          <label class="campo">
+            <span>WhatsApp com DDD</span>
+            <input type="tel" id="confirmar-whatsapp" placeholder="(31) 99999-9999">
+          </label>
+          <label class="aceite">
+            <input type="checkbox" id="consentimento-whatsapp">
+            <span>Autorizo receber a confirmação e os lembretes do meu agendamento neste WhatsApp.</span>
+          </label>
+          <button class="botao botao-principal botao-largo" id="salvar-whatsapp" type="button">
+            Salvar meu WhatsApp
+          </button>
+          <p class="erro" id="erro-whatsapp" role="alert"></p>
+        </div>
+
+        <div id="etapa-aguardando" class="etapa-final etapa-sucesso" hidden>
+          <h3>Recebido! Aguardando confirmação da profissional 🌸</h3>
+          <p id="texto-aguardando"></p>
+          <p>Assim que a Carolyne conferir o sinal, a confirmação com dia, horário
+            e endereço chega no seu WhatsApp. Se o sinal não for identificado,
+            ela entra em contato com você.</p>
+          <button class="botao botao-claro" id="novo-agendamento" type="button">Fazer outro agendamento</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="secao container" id="fim-de-semana">
+      <div class="cartao cartao-grande">
+        <h2>Quer atendimento no fim de semana?</h2>
+        <p class="secao-sub">Sábado e domingo são conforme a disponibilidade da
+          profissional. Deixe seu alerta: quando houver procura suficiente,
+          a Carolyne pode abrir a agenda e avisar você no WhatsApp.
+          O alerta não garante horário.</p>
+        <div class="duas-colunas">
+          <label class="campo">
+            <span>Seu nome</span>
+            <input type="text" id="alerta-nome" autocomplete="name">
+          </label>
+          <label class="campo">
+            <span>Seu WhatsApp com DDD</span>
+            <input type="tel" id="alerta-whatsapp" placeholder="(31) 99999-9999">
+          </label>
+          <label class="campo">
+            <span>Qual fim de semana?</span>
+            <input type="date" id="alerta-data">
+          </label>
+          <label class="campo">
+            <span>Prefere qual dia?</span>
+            <select id="alerta-dia">
+              <option value="qualquer">Sábado ou domingo</option>
+              <option value="sabado">Sábado</option>
+              <option value="domingo">Domingo</option>
+            </select>
+          </label>
+          <label class="campo">
+            <span>Período</span>
+            <select id="alerta-periodo">
+              <option value="qualquer">Qualquer período</option>
+              <option value="manha">Manhã</option>
+              <option value="tarde">Tarde</option>
+            </select>
+          </label>
+          <label class="campo">
+            <span>Massagem que você quer</span>
+            <select id="alerta-servico"></select>
+          </label>
+        </div>
+        <label class="aceite">
+          <input type="checkbox" id="alerta-consentimento">
+          <span>Autorizo ser avisada no WhatsApp se a agenda de fim de semana abrir.</span>
+        </label>
+        <button class="botao botao-principal" id="enviar-alerta" type="button">
+          Quero atendimento no fim de semana
+        </button>
+        <p class="erro" id="erro-alerta" role="alert"></p>
+        <p class="sucesso" id="sucesso-alerta" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <div class="container">
+      <strong id="nome-espaco-rodape">Carolyne Alves - Bem Estar</strong>
+      <p id="endereco-rodape">Avenida Barão Homem de Melo, 1911 - Jardim América</p>
+      <p>Segunda a sexta, das 08h às 18h · Sábado e domingo conforme disponibilidade</p>
+      <p class="rodape-nota">A indicação do site não substitui avaliação de saúde.
+        Em caso de dor forte, febre ou dormência, procure atendimento médico.</p>
+    </div>
+  </footer>
+
+  <section class="painel container" id="painel" hidden>
+    <div class="painel-topo">
+      <div>
+        <h2>Painel da profissional</h2>
+        <p class="dica" id="painel-usuario"></p>
+      </div>
+      <div class="painel-acoes">
+        <button class="botao botao-claro botao-pequeno" id="atualizar-painel" type="button">Atualizar</button>
+        <button class="botao botao-claro botao-pequeno" id="sair-painel" type="button">Sair</button>
+        <button class="botao botao-claro botao-pequeno" id="fechar-painel" type="button">Ver site</button>
+      </div>
+    </div>
+
+    <div class="abas abas-painel">
+      <button class="aba ativa" data-aba-painel="agenda" type="button">Agenda</button>
+      <button class="aba" data-aba-painel="disponibilidade" type="button">Disponibilidade</button>
+      <button class="aba" data-aba-painel="servicos-admin" type="button">Massagens</button>
+      <button class="aba" data-aba-painel="financeiro" type="button">Financeiro</button>
+      <button class="aba" data-aba-painel="alertas" type="button">Alertas fim de semana</button>
+      <button class="aba" data-aba-painel="configuracoes" type="button">Configurações</button>
+    </div>
+
+    <div class="aba-conteudo" id="aba-agenda">
+      <div class="filtros">
+        <label class="campo">
+          <span>Mostrar</span>
+          <select id="filtro-status">
+            <option value="ativos">Pendentes e confirmados</option>
+            <option value="awaiting_confirmation">Aguardando confirmar sinal</option>
+            <option value="confirmed">Confirmados</option>
+            <option value="todos">Todos</option>
+          </select>
+        </label>
+      </div>
+      <div id="lista-agendamentos"></div>
+    </div>
+
+    <div class="aba-conteudo" id="aba-disponibilidade" hidden>
+      <h3>Horário semanal</h3>
+      <div id="regras-semanais"></div>
+      <button class="botao botao-principal" id="salvar-regras" type="button">Salvar horário semanal</button>
+
+      <h3>Abrir ou fechar uma data específica</h3>
+      <p class="dica">Use para abrir um sábado/domingo ou fechar um feriado.</p>
+      <div class="duas-colunas">
+        <label class="campo"><span>Data</span><input type="date" id="excecao-data"></label>
+        <label class="campo"><span>Neste dia</span>
+          <select id="excecao-aberto">
+            <option value="true">Atendo</option>
+            <option value="false">Não atendo</option>
+          </select>
+        </label>
+        <label class="campo"><span>Das</span><input type="time" id="excecao-inicio" value="08:00"></label>
+        <label class="campo"><span>Até</span><input type="time" id="excecao-fim" value="18:00"></label>
+        <label class="campo"><span>Observação</span><input type="text" id="excecao-nota"></label>
+      </div>
+      <button class="botao botao-principal" id="salvar-excecao" type="button">Salvar data</button>
+      <div id="lista-excecoes"></div>
+
+      <h3>Bloquear um horário</h3>
+      <div class="duas-colunas">
+        <label class="campo"><span>Começa</span><input type="datetime-local" id="bloqueio-inicio"></label>
+        <label class="campo"><span>Termina</span><input type="datetime-local" id="bloqueio-fim"></label>
+        <label class="campo"><span>Motivo</span><input type="text" id="bloqueio-motivo"></label>
+      </div>
+      <button class="botao botao-principal" id="salvar-bloqueio" type="button">Bloquear horário</button>
+      <div id="lista-bloqueios"></div>
+    </div>
+
+    <div class="aba-conteudo" id="aba-servicos-admin" hidden>
+      <h3>Massagens e preços</h3>
+      <div id="lista-servicos-admin"></div>
+      <h3>Nova massagem</h3>
+      <div class="duas-colunas">
+        <label class="campo"><span>Nome</span><input type="text" id="novo-servico-nome"></label>
+        <label class="campo"><span>Preço (R$)</span><input type="number" id="novo-servico-preco" min="0" step="0.01"></label>
+        <label class="campo"><span>Duração (minutos)</span><input type="number" id="novo-servico-duracao" min="15" step="5" value="60"></label>
+        <label class="campo"><span>Descrição</span><input type="text" id="novo-servico-descricao"></label>
+      </div>
+      <button class="botao botao-principal" id="adicionar-servico" type="button">Adicionar massagem</button>
+    </div>
+
+    <div class="aba-conteudo" id="aba-financeiro" hidden>
+      <h3>Financeiro</h3>
+      <div class="grade-resumo" id="resumo-financeiro"></div>
+      <div class="painel-acoes">
+        <button class="botao botao-claro botao-pequeno" id="exportar-agendamentos" type="button">Exportar agendamentos (CSV)</button>
+        <button class="botao botao-claro botao-pequeno" id="exportar-despesas" type="button">Exportar despesas (CSV)</button>
+      </div>
+      <h3>Lançar despesa</h3>
+      <div class="duas-colunas">
+        <label class="campo"><span>Descrição</span><input type="text" id="despesa-descricao" placeholder="Ex.: óleo de massagem"></label>
+        <label class="campo"><span>Valor (R$)</span><input type="number" id="despesa-valor" min="0" step="0.01"></label>
+        <label class="campo"><span>Categoria</span><input type="text" id="despesa-categoria" placeholder="produtos, transporte..."></label>
+        <label class="campo"><span>Data</span><input type="date" id="despesa-data"></label>
+      </div>
+      <button class="botao botao-principal" id="adicionar-despesa" type="button">Lançar despesa</button>
+      <h3>Despesas lançadas</h3>
+      <div id="lista-despesas"></div>
+    </div>
+
+    <div class="aba-conteudo" id="aba-alertas" hidden>
+      <h3>Demanda de fim de semana</h3>
+      <p class="dica" id="texto-limite-alerta"></p>
+      <div id="lista-alertas"></div>
+    </div>
+
+    <div class="aba-conteudo" id="aba-configuracoes" hidden>
+      <h3>Configurações do espaço</h3>
+      <div class="duas-colunas">
+        <label class="campo"><span>Nome do espaço</span><input type="text" id="config-nome"></label>
+        <label class="campo"><span>WhatsApp da profissional</span><input type="tel" id="config-whatsapp"></label>
+        <label class="campo"><span>Endereço</span><input type="text" id="config-endereco"></label>
+        <label class="campo"><span>Alerta de fim de semana a partir de quantas pessoas</span>
+          <input type="number" id="config-limite-alerta" min="1" step="1"></label>
+        <label class="campo"><span>Link Ton do sinal avulsa (R$ 50)</span><input type="url" id="config-ton-avulsa"></label>
+        <label class="campo"><span>Link Ton do sinal pacote (R$ 100)</span><input type="url" id="config-ton-pacote"></label>
+        <label class="campo"><span>Minutos segurando o horário</span>
+          <input type="number" id="config-minutos" min="5" max="180" step="5"></label>
+        <label class="campo"><span>Porcentagem do espaço (%)</span>
+          <input type="number" id="config-porcentagem-espaco" min="0" max="100" step="1"></label>
+      </div>
+      <button class="botao botao-principal" id="salvar-configuracoes" type="button">Salvar configurações</button>
+      <p class="sucesso" id="sucesso-configuracoes" hidden>Configurações salvas.</p>
+    </div>
+    <p class="erro" id="erro-painel" role="alert"></p>
+  </section>
+
+  <div class="modal-fundo" id="modal-login" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="titulo-login">
+      <button class="modal-fechar" id="fechar-login" type="button" aria-label="Fechar">×</button>
+      <h2 id="titulo-login">Área da profissional</h2>
+      <p class="dica">Entre com o e-mail e a senha criados no Supabase.
+        Não existe cadastro público nesta área.</p>
+      <label class="campo">
+        <span>E-mail</span>
+        <input type="email" id="login-email" autocomplete="email">
+      </label>
+      <label class="campo">
+        <span>Senha</span>
+        <input type="password" id="login-senha" autocomplete="current-password">
+      </label>
+      <button class="botao botao-principal botao-largo" id="entrar" type="button">Entrar</button>
+      <button class="botao botao-texto" id="esqueci-senha" type="button">Esqueci minha senha</button>
+      <p class="erro" id="erro-login" role="alert"></p>
+      <p class="sucesso" id="sucesso-login" hidden></p>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
