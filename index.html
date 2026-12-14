@@ -124,17 +124,28 @@
           <div id="escolha-pacote" hidden>
             <p class="rotulo">1. Monte seu pacote (pode misturar massagens)</p>
             <div class="lista-escolha" id="lista-pacote"></div>
-            <p class="dica">Você agenda agora a primeira sessão. As próximas são
-              combinadas com a Carolyne. O restante do pacote é pago na primeira sessão.</p>
+            <p class="dica">Depois de montar o pacote, você escolhe o dia e o
+              horário de <strong>cada sessão</strong> logo abaixo. Podem ser dias
+              diferentes. O sinal é um só, de R$ 100, e o restante do pacote é
+              pago todo na primeira sessão.</p>
           </div>
 
-          <p class="rotulo">2. Escolha o dia</p>
-          <label class="campo campo-data">
-            <span>Data</span>
-            <input type="date" id="data-agendamento">
-          </label>
-          <p class="dica" id="mensagem-dia"></p>
-          <div class="grade-horarios" id="grade-horarios"></div>
+          <div id="escolha-dia-avulsa">
+            <p class="rotulo">2. Escolha o dia e o horário</p>
+            <label class="campo campo-data">
+              <span>Data</span>
+              <input type="date" id="data-agendamento">
+            </label>
+            <p class="dica" id="mensagem-dia"></p>
+            <div class="grade-horarios" id="grade-horarios"></div>
+          </div>
+
+          <div id="escolha-dias-pacote" hidden>
+            <p class="rotulo">2. Escolha o dia e o horário de cada sessão</p>
+            <p class="dica">Uma data e um horário para cada massagem do pacote.
+              Não dá para repetir o mesmo horário em duas sessões.</p>
+            <div id="lista-sessoes-pacote"></div>
+          </div>
 
           <p class="rotulo">3. Seus dados</p>
           <div class="duas-colunas">
@@ -164,8 +175,9 @@
               No pacote, todo o restante é pago na <strong>primeira sessão</strong>.</li>
             <li><strong>Formas de pagamento:</strong> Pix e cartão.
               A <strong>taxa do cartão é sempre por conta da cliente</strong>.</li>
-            <li>O horário fica segurado por <strong>30 minutos</strong> enquanto você
-              paga o sinal. Depois disso, ele volta para a agenda.</li>
+            <li>Todos os horários escolhidos ficam segurados por
+              <strong>30 minutos</strong> enquanto você paga o sinal.
+              Depois disso, eles voltam para a agenda.</li>
             <li>A confirmação chega no seu WhatsApp somente depois que a profissional
               conferir o sinal. Apertar “já paguei” não confirma sozinho.</li>
           </ul>
@@ -181,7 +193,7 @@
         <p class="erro" id="erro-agendamento" role="alert"></p>
 
         <div id="etapa-pagamento" class="etapa-final" hidden>
-          <h3>Horário segurado para você ⏳</h3>
+          <h3>Horários segurados para você ⏳</h3>
           <p id="texto-pagamento"></p>
           <p class="contagem" id="contagem-sinal"></p>
           <a class="botao botao-principal botao-largo" id="link-ton" href="#" target="_blank" rel="noopener">

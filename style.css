@@ -406,6 +406,23 @@ legend, .rotulo {
   cursor: not-allowed;
 }
 
+.sessao-pacote {
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+  background: var(--fundo);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.sessao-pacote .campo { margin: 8px 0 4px; }
+.sessao-escolhida { color: var(--verde); font-weight: 650; margin: 10px 0 0; }
+
+.resumo-sessoes {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  color: var(--texto-suave);
+}
+
 .resumo {
   background: var(--rose-claro);
   border-radius: var(--raio);
@@ -533,6 +550,9 @@ legend, .rotulo {
 .status-encerrado { background: #eee; color: #777; }
 
 .agendamento-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.sessoes-agendamento { list-style: none; margin: 10px 0; padding: 0; }
+.sessoes-agendamento li { margin: 8px 0; }
+.sessoes-agendamento .botao { margin-left: 8px; margin-top: 4px; }
 .relatorio {
   background: var(--fundo);
   border-radius: 12px;

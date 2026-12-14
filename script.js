@@ -37,11 +37,15 @@ const estado = {
   pacote: {},
   data: "",
   horario: null,
+  // Uma escolha por sessao do pacote, na mesma ordem dos itens:
+  // { data: "AAAA-MM-DD", horario: iso|null, slots: [], mensagem: "" }
+  sessoesPacote: [],
   sintomas: null,
   agendamento: null,
   contagem: null,
   usuario: null,
   agendamentos: [],
+  sessoesAgendamentos: [],
   despesas: [],
   alertas: [],
   bloqueios: []
@@ -69,6 +73,14 @@ function formatarHora(iso) {
   return new Date(iso).toLocaleTimeString("pt-BR", {
     hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo"
   });
+}
+
+// Lista legivel das sessoes de um agendamento (pacote ou avulsa).
+// Aceita o retorno da reserva (sessions) e as linhas do painel.
+function textoSessoes(sessoes) {
+  return (sessoes || []).map((s, i) =>
+    `${i + 1}ª sessão: ${s.service_name} — ${formatarDataHora(s.starts_at)}`
+  ).join("\n");
 }
 
 function linkWhatsApp(numero, mensagem) {
@@ -370,7 +382,9 @@ function mudarPacote(id, delta) {
   if (delta > 0 && total >= 12) return;
   estado.pacote[id] = Math.max(0, atual + delta);
   if (!estado.pacote[id]) delete estado.pacote[id];
+  sincronizarSessoesPacote();
   renderizarServicos();
+  renderizarSessoesPacote();
 }
 
 function atualizarAbas() {
@@ -379,6 +393,12 @@ function atualizarAbas() {
   $("aba-pacote").classList.toggle("ativa", !avulsa);
   $("escolha-avulsa").hidden = !avulsa;
   $("escolha-pacote").hidden = avulsa;
+  $("escolha-dia-avulsa").hidden = !avulsa;
+  $("escolha-dias-pacote").hidden = avulsa;
+  if (!avulsa) {
+    sincronizarSessoesPacote();
+    renderizarSessoesPacote();
+  }
   atualizarResumo();
 }
 
@@ -393,6 +413,124 @@ function itensEscolhidos() {
     for (let i = 0; i < quantidade && servico; i++) itens.push(servico);
   });
   return itens;
+}
+
+function hojeTexto() {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+}
+
+// Sugestao de data para uma nova sessao: uma semana depois da anterior
+// (pulando sabado e domingo), para a cliente so ajustar se quiser.
+function dataSugeridaSessao(indice) {
+  const anterior = estado.sessoesPacote[indice - 1]?.data;
+  const base = anterior || $("data-agendamento").value || hojeTexto();
+  const data = new Date(base + "T12:00:00");
+  if (anterior) data.setDate(data.getDate() + 7);
+  while ([0, 6].includes(data.getDay())) data.setDate(data.getDate() + 1);
+  return data.toLocaleDateString("sv-SE");
+}
+
+// Mantem uma escolha de dia/horario para cada sessao do pacote,
+// preservando o que a cliente ja escolheu ao mudar as quantidades.
+function sincronizarSessoesPacote() {
+  const total = itensEscolhidos().length;
+  estado.sessoesPacote = estado.sessoesPacote.slice(0, total);
+  while (estado.sessoesPacote.length < total) {
+    estado.sessoesPacote.push({
+      data: dataSugeridaSessao(estado.sessoesPacote.length),
+      horario: null, slots: null, mensagem: ""
+    });
+  }
+}
+
+function horarioJaEscolhido(iso, excetoIndice) {
+  return estado.sessoesPacote.some((s, i) => i !== excetoIndice && s.horario === iso);
+}
+
+function renderizarSessoesPacote() {
+  const caixa = $("lista-sessoes-pacote");
+  if (!caixa) return;
+  const itens = itensEscolhidos();
+  if (!itens.length) {
+    caixa.innerHTML =
+      '<p class="dica">Monte o pacote acima para escolher os dias das sessões.</p>';
+    return;
+  }
+  caixa.innerHTML = itens.map((servico, i) => {
+    const s = estado.sessoesPacote[i];
+    const grade = (s.slots || []).map((slot) => {
+      const repetido = horarioJaEscolhido(slot.slot_start, i);
+      return `<button class="horario ${s.horario === slot.slot_start ? "selecionado" : ""}"
+        type="button" data-sessao-horario="${i}" data-horario="${slot.slot_start}"
+        ${slot.is_available && !repetido ? "" : "disabled"}
+        ${repetido ? 'title="Já escolhido em outra sessão"' : ""}>
+        ${formatarHora(slot.slot_start)}</button>`;
+    }).join("");
+    return `<div class="sessao-pacote">
+      <strong>${i + 1}ª sessão · ${escapar(servico.name)}</strong>
+      <label class="campo campo-data"><span>Data</span>
+        <input type="date" data-sessao-data="${i}" value="${s.data}" min="${hojeTexto()}">
+      </label>
+      <p class="dica">${escapar(s.mensagem)}</p>
+      <div class="grade-horarios">${grade}</div>
+      ${s.horario ? `<p class="sessao-escolhida">✓ ${escapar(formatarDataHora(s.horario))}</p>` : ""}
+    </div>`;
+  }).join("");
+
+  caixa.querySelectorAll("[data-sessao-data]").forEach((input) => {
+    input.addEventListener("change", () => {
+      const s = estado.sessoesPacote[Number(input.dataset.sessaoData)];
+      s.data = input.value;
+      s.horario = null;
+      s.slots = null;
+      s.mensagem = "";
+      renderizarSessoesPacote();
+      atualizarResumo();
+    });
+  });
+  caixa.querySelectorAll("[data-sessao-horario]").forEach((botao) => {
+    botao.addEventListener("click", () => {
+      const i = Number(botao.dataset.sessaoHorario);
+      if (horarioJaEscolhido(botao.dataset.horario, i)) return;
+      estado.sessoesPacote[i].horario = botao.dataset.horario;
+      renderizarSessoesPacote();
+      atualizarResumo();
+    });
+  });
+  estado.sessoesPacote.forEach((s, i) => {
+    if (s.slots === null && s.data) carregarHorariosSessao(i);
+  });
+}
+
+async function carregarHorariosSessao(indice) {
+  const s = estado.sessoesPacote[indice];
+  if (!s || !s.data) return;
+  if (!db) {
+    s.slots = [];
+    s.mensagem = "Conecte o Supabase para ver os horários reais.";
+    renderizarSessoesPacote();
+    return;
+  }
+  const dataPedida = s.data;
+  s.mensagem = "Buscando horários...";
+  const { data, error } = await db.rpc("get_availability", { p_date: dataPedida });
+  if (estado.sessoesPacote[indice] !== s || s.data !== dataPedida) return;
+  if (error) {
+    s.slots = [];
+    s.mensagem = "Não foi possível carregar os horários. Troque a data e tente de novo.";
+  } else if (!data.length) {
+    const diaSemana = new Date(dataPedida + "T12:00:00").getDay();
+    s.slots = [];
+    s.mensagem = diaSemana === 0 || diaSemana === 6
+      ? "Neste dia a agenda está fechada. Escolha outra data ou deixe um alerta de fim de semana abaixo."
+      : "Neste dia a profissional não atende. Escolha outra data.";
+  } else {
+    s.slots = data;
+    s.mensagem = data.some((slot) => slot.is_available)
+      ? "Horários livres neste dia:"
+      : "Todos os horários deste dia já foram reservados.";
+  }
+  renderizarSessoesPacote();
 }
 
 function calcularTotais() {
@@ -437,9 +575,15 @@ function atualizarResumo() {
       <tr><td>Sinal para reservar</td><td>${dinheiro(t.sinal)}</td></tr>
       <tr><td>Restante ${estado.tipo === "package" ? "na primeira sessão" : "na sessão"}</td>
         <td>${dinheiro(t.restante)}</td></tr>
-      ${estado.horario ? `<tr><td>Horário escolhido</td>
+      ${estado.tipo === "single" && estado.horario ? `<tr><td>Horário escolhido</td>
         <td>${escapar(formatarDataHora(estado.horario))}</td></tr>` : ""}
-    </table>`;
+    </table>
+    ${estado.tipo === "package" ? `<ul class="resumo-sessoes">${t.itens.map((servico, i) => {
+      const s = estado.sessoesPacote[i];
+      return `<li>${i + 1}ª sessão · ${escapar(servico.name)}: <strong>${
+        s?.horario ? escapar(formatarDataHora(s.horario))
+          : "escolha o dia e o horário"}</strong></li>`;
+    }).join("")}</ul>` : ""}`;
 }
 
 function diaAberto(dataTexto) {
@@ -530,9 +674,24 @@ async function reservarHorario() {
     mostrarErro("erro-agendamento", "O pacote precisa ter pelo menos 2 sessões.");
     return;
   }
-  if (!estado.horario) {
+  if (estado.tipo === "single" && !estado.horario) {
     mostrarErro("erro-agendamento", "Escolha o dia e um horário livre.");
     return;
+  }
+  if (estado.tipo === "package") {
+    sincronizarSessoesPacote();
+    const faltando = estado.sessoesPacote.findIndex((s) => !s.horario);
+    if (faltando >= 0) {
+      mostrarErro("erro-agendamento",
+        `Escolha o dia e o horário da ${faltando + 1}ª sessão do pacote.`);
+      return;
+    }
+    const horarios = estado.sessoesPacote.map((s) => s.horario);
+    if (new Set(horarios).size !== horarios.length) {
+      mostrarErro("erro-agendamento",
+        "Você escolheu o mesmo horário em duas sessões. Troque um deles.");
+      return;
+    }
   }
   if (nome.length < 2) {
     mostrarErro("erro-agendamento", "Informe seu nome.");
@@ -548,13 +707,15 @@ async function reservarHorario() {
   }
 
   botao.disabled = true;
-  botao.textContent = "Segurando seu horário...";
-  const { data, error } = await db.rpc("create_booking", {
+  botao.textContent = "Segurando seus horários...";
+  const { data, error } = await db.rpc("create_booking_with_sessions", {
     p_client_name: nome,
     p_client_whatsapp: whatsapp,
     p_booking_type: estado.tipo,
     p_service_ids: t.itens.map((s) => s.id),
-    p_starts_at: estado.horario,
+    p_starts_at: estado.tipo === "package"
+      ? estado.sessoesPacote.map((s) => s.horario)
+      : [estado.horario],
     p_symptoms: estado.sintomas || {},
     p_notes: $("cliente-observacao").value.trim()
   });
@@ -563,7 +724,12 @@ async function reservarHorario() {
 
   if (error) {
     mostrarErro("erro-agendamento", error.message);
-    carregarHorarios();
+    if (estado.tipo === "package") {
+      estado.sessoesPacote.forEach((s) => { s.slots = null; });
+      renderizarSessoesPacote();
+    } else {
+      carregarHorarios();
+    }
     return;
   }
 
@@ -579,9 +745,11 @@ function mostrarEtapaPagamento() {
   $("etapa-pagamento").hidden = false;
   $("etapa-whatsapp").hidden = true;
   $("etapa-aguardando").hidden = true;
+  const sessoes = a.sessions?.length ? a.sessions
+    : [{ service_name: a.service_summary, starts_at: a.starts_at }];
   $("texto-pagamento").innerHTML =
-    `Seguramos <strong>${escapar(formatarDataHora(a.starts_at))}</strong> para
-     <strong>${escapar(a.service_summary)}</strong>.<br>
+    `Seguramos ${sessoes.length > 1 ? "estes horários" : "este horário"} para você:<br>
+     <strong>${escapar(textoSessoes(sessoes)).replaceAll("\n", "<br>")}</strong><br>
      Sinal: <strong>${dinheiro(a.deposit_amount)}</strong> ·
      Total: ${dinheiro(a.total_amount)} ·
      Restante: ${dinheiro(a.balance_amount)}
@@ -601,14 +769,14 @@ function iniciarContagem(expiraEm) {
     if (restante <= 0) {
       clearInterval(estado.contagem);
       $("contagem-sinal").textContent =
-        "O prazo do sinal acabou e o horário voltou para a agenda. Faça um novo agendamento.";
+        "O prazo do sinal acabou e os horários voltaram para a agenda. Faça um novo agendamento.";
       $("ja-paguei").disabled = true;
       return;
     }
     const minutos = Math.floor(restante / 60000);
     const segundos = Math.floor((restante % 60000) / 1000);
     $("contagem-sinal").textContent =
-      `Pague o sinal em até ${minutos}:${String(segundos).padStart(2, "0")} para manter o horário.`;
+      `Pague o sinal em até ${minutos}:${String(segundos).padStart(2, "0")} para manter os horários.`;
   };
   atualizar();
   estado.contagem = setInterval(atualizar, 1000);
@@ -659,12 +827,13 @@ async function salvarWhatsAppCliente() {
     return;
   }
   const a = estado.agendamento;
+  const sessoes = a.sessions?.length ? a.sessions
+    : [{ service_name: a.service_summary, starts_at: a.starts_at }];
   $("etapa-whatsapp").hidden = true;
   $("etapa-aguardando").hidden = false;
   $("texto-aguardando").innerHTML =
-    `Seu pedido para <strong>${escapar(a.service_summary)}</strong> em
-     <strong>${escapar(formatarDataHora(a.starts_at))}</strong> está
-     <strong>aguardando a confirmação da profissional</strong>.
+    `Seu pedido está <strong>aguardando a confirmação da profissional</strong>:<br>
+     <strong>${escapar(textoSessoes(sessoes)).replaceAll("\n", "<br>")}</strong><br>
      Ainda não é uma reserva confirmada.`;
   $("etapa-aguardando").scrollIntoView({ behavior: "smooth", block: "center" });
 }
@@ -672,6 +841,8 @@ async function salvarWhatsAppCliente() {
 function reiniciarAgendamento() {
   estado.agendamento = null;
   estado.horario = null;
+  estado.sessoesPacote.forEach((s) => { s.horario = null; s.slots = null; });
+  renderizarSessoesPacote();
   $("etapa-pagamento").hidden = true;
   $("etapa-whatsapp").hidden = true;
   $("etapa-aguardando").hidden = true;
@@ -811,9 +982,10 @@ async function sair() {
 
 async function carregarPainel() {
   mostrarErro("erro-painel", "");
-  const [bookings, expenses, alerts, blocks, services, settings, rules, overrides] =
+  const [bookings, sessions, expenses, alerts, blocks, services, settings, rules, overrides] =
     await Promise.all([
       db.from("bookings").select("*").order("starts_at", { ascending: true }),
+      db.from("booking_sessions").select("*").order("starts_at", { ascending: true }),
       db.from("expenses").select("*").order("expense_date", { ascending: false }),
       db.from("weekend_alerts").select("*").order("weekend_start"),
       db.from("blocked_slots").select("*").order("starts_at"),
@@ -827,6 +999,9 @@ async function carregarPainel() {
   if (erro) mostrarErro("erro-painel", erro.error.message);
 
   estado.agendamentos = bookings.data || [];
+  // Sem a migracao rodada, sessions vem com erro e a agenda usa o
+  // horario principal de cada agendamento (compatibilidade).
+  estado.sessoesAgendamentos = sessions.data || [];
   estado.despesas = expenses.data || [];
   estado.alertas = alerts.data || [];
   estado.bloqueios = blocks.data || [];
@@ -860,22 +1035,40 @@ function classeStatus(status) {
   return "status-encerrado";
 }
 
+// Sessoes de um agendamento no painel. Agendamentos antigos (de antes
+// da migracao, ou feitos pelo site antigo) nao tem linhas de sessao:
+// ai vale o horario principal gravado no proprio agendamento.
+function sessoesDoAgendamento(a) {
+  const sessoes = estado.sessoesAgendamentos
+    .filter((s) => s.booking_id === a.id)
+    .sort((x, y) => new Date(x.starts_at) - new Date(y.starts_at));
+  if (sessoes.length) return sessoes;
+  return [{
+    id: null, booking_id: a.id, session_number: 1,
+    service_name: a.service_summary, starts_at: a.starts_at,
+    ends_at: a.ends_at, status: a.status
+  }];
+}
+
 function mensagemConfirmacao(a) {
   const restante = Number(a.balance_amount) > 0
     ? `Restante: ${dinheiro(a.balance_amount)}, a pagar ` +
       (a.booking_type === "package" ? "na primeira sessão do pacote." : "na sessão.")
     : "Nada mais a pagar.";
   return `Olá, ${a.client_name}! Seu agendamento foi confirmado. 🌸\n` +
-    `Serviço: ${a.service_summary}\n` +
-    `Dia: ${formatarDataHora(a.starts_at)}\n` +
+    `${textoSessoes(sessoesDoAgendamento(a))}\n` +
     `Endereço: ${estado.settings.address}\n` +
     `Sinal recebido: ${dinheiro(a.deposit_amount)}\n${restante}\n` +
     `Chegue com alguns minutos de antecedência. Qualquer imprevisto, avise por aqui.`;
 }
 
 function mensagemLembrete(a, quando) {
+  const proximas = sessoesDoAgendamento(a)
+    .filter((s) => s.status === "confirmed");
+  const proxima = proximas.find((s) => new Date(s.starts_at) >= new Date()) ||
+    proximas[0] || sessoesDoAgendamento(a)[0];
   return `Olá, ${a.client_name}! Passando para lembrar do seu horário ${quando}, ` +
-    `${formatarDataHora(a.starts_at)}, para ${a.service_summary}. ` +
+    `${formatarDataHora(proxima.starts_at)}, para ${proxima.service_name}. ` +
     `Endereço: ${estado.settings.address}. ` +
     (Number(a.balance_amount) > 0
       ? `Restante a pagar: ${dinheiro(a.balance_amount)}. ` : "") +
@@ -883,8 +1076,9 @@ function mensagemLembrete(a, quando) {
 }
 
 function mensagemProfissional(a) {
-  return `Novo agendamento confirmado: ${a.client_name}, ${a.service_summary}, ` +
-    `${formatarDataHora(a.starts_at)}. Sinal de ${dinheiro(a.deposit_amount)} confirmado. ` +
+  return `Novo agendamento confirmado: ${a.client_name}.\n` +
+    `${textoSessoes(sessoesDoAgendamento(a))}\n` +
+    `Sinal de ${dinheiro(a.deposit_amount)} confirmado. ` +
     `Restante: ${dinheiro(a.balance_amount)}. WhatsApp da cliente: ${a.client_whatsapp}.`;
 }
 
@@ -923,12 +1117,29 @@ function renderizarAgenda() {
     const profissional = Number(a.total_amount) - espaco;
     const pendente = ["hold", "awaiting_confirmation"].includes(a.status);
     const confirmado = a.status === "confirmed";
+    const pacote = a.booking_type === "package";
+    const sessoes = sessoesDoAgendamento(a);
+    const listaSessoes = `<ul class="sessoes-agendamento">${sessoes.map((s, i) => `
+      <li>📅 <strong>${i + 1}ª sessão · ${escapar(s.service_name)}</strong> —
+        ${escapar(formatarDataHora(s.starts_at))}
+        ${s.status !== a.status ? `· ${escapar(rotuloStatus[s.status] || s.status)}` : ""}
+        ${(pendente || confirmado) &&
+          ["hold", "awaiting_confirmation", "confirmed"].includes(s.status)
+          ? `<button class="botao botao-claro botao-pequeno" type="button"
+              ${s.id ? `data-remarcar-sessao="${s.id}"` : `data-remarcar="${a.id}"`}>
+              Remarcar esta sessão</button>` : ""}
+        ${confirmado && s.status === "confirmed"
+          ? `<button class="botao botao-claro botao-pequeno" type="button"
+              ${s.id ? `data-concluir-sessao="${s.id}"` : `data-concluir="${a.id}"`}>
+              Marcar sessão como atendida</button>` : ""}
+      </li>`).join("")}</ul>`;
     return `<article class="agendamento">
       <div class="agendamento-topo">
         <strong>${escapar(a.client_name)} · ${escapar(a.service_summary)}</strong>
         <span class="status ${classeStatus(a.status)}">${rotuloStatus[a.status]}</span>
       </div>
-      <p>📅 ${escapar(formatarDataHora(a.starts_at))}<br>
+      ${listaSessoes}
+      <p>
       📱 WhatsApp: ${escapar(a.client_whatsapp)}
       ${a.whatsapp_confirmed ? " (confirmado por ela)" : " (ainda não confirmado por ela)"}<br>
       💰 Total ${dinheiro(a.total_amount)}
@@ -941,7 +1152,7 @@ function renderizarAgenda() {
         ${pendente ? `<button class="botao botao-verde botao-pequeno" type="button"
           data-confirmar="${a.id}">Confirmar sinal recebido</button>
           <button class="botao botao-perigo botao-pequeno" type="button"
-            data-recusar="${a.id}">Sinal não caiu</button>` : ""}
+            data-recusar="${a.id}">${pacote ? "Sinal não caiu (recusar pacote)" : "Sinal não caiu"}</button>` : ""}
         ${confirmado ? `
           <a class="botao botao-principal botao-pequeno" target="_blank" rel="noopener"
             href="${linkWhatsApp(a.client_whatsapp, mensagemConfirmacao(a))}">
@@ -954,14 +1165,10 @@ function renderizarAgenda() {
             Lembrete de amanhã</a>
           <a class="botao botao-claro botao-pequeno" target="_blank" rel="noopener"
             href="${linkWhatsApp(a.client_whatsapp, mensagemLembrete(a, "daqui a pouco"))}">
-            Lembrete 2h antes</a>
-          <button class="botao botao-claro botao-pequeno" type="button"
-            data-concluir="${a.id}">Marcar como atendida</button>` : ""}
+            Lembrete 2h antes</a>` : ""}
         ${pendente || confirmado ? `
-          <button class="botao botao-claro botao-pequeno" type="button"
-            data-remarcar="${a.id}">Remarcar</button>
           <button class="botao botao-perigo botao-pequeno" type="button"
-            data-cancelar="${a.id}">Cancelar</button>` : ""}
+            data-cancelar="${a.id}">${pacote ? "Cancelar pacote inteiro" : "Cancelar"}</button>` : ""}
         <a class="botao botao-claro botao-pequeno" target="_blank" rel="noopener"
           href="${linkWhatsApp(a.client_whatsapp, "Olá, " + a.client_name + "! Aqui é a Carolyne, do " + estado.settings.business_name + ".")}">
           Falar com a cliente</a>
@@ -977,11 +1184,13 @@ function renderizarAgenda() {
   };
   ligar("confirmar", confirmarSinal);
   ligar("recusar", (id) => mudarStatus(id, "rejected",
-    "Marcar que o sinal não caiu? O horário será liberado."));
+    "Marcar que o sinal não caiu? Todos os horários serão liberados."));
   ligar("cancelar", (id) => mudarStatus(id, "cancelled",
-    "Cancelar este agendamento?"));
+    "Cancelar? Se for pacote, todas as sessões serão canceladas e os horários liberados."));
   ligar("concluir", (id) => mudarStatus(id, "completed"));
   ligar("remarcar", remarcar);
+  ligar("remarcar-sessao", remarcarSessao);
+  ligar("concluir-sessao", concluirSessao);
 }
 
 async function confirmarSinal(id) {
@@ -1019,6 +1228,34 @@ async function remarcar(id) {
   const { error } = await db.rpc("admin_reschedule_booking", {
     p_booking_id: id, p_starts_at: data.toISOString()
   });
+  if (error) return mostrarErro("erro-painel", error.message);
+  await carregarPainel();
+}
+
+async function remarcarSessao(id) {
+  const sessao = estado.sessoesAgendamentos.find((s) => s.id === id);
+  if (!sessao) return;
+  const atual = new Date(sessao.starts_at).toLocaleString("sv-SE", {
+    timeZone: "America/Sao_Paulo"
+  }).slice(0, 16).replace(" ", "T");
+  const novo = prompt(
+    `Novo dia e horário da sessão de ${sessao.service_name} ` +
+    "(AAAA-MM-DDTHH:MM), horário de Belo Horizonte:", atual);
+  if (!novo) return;
+  const data = new Date(novo + ":00-03:00");
+  if (Number.isNaN(data.getTime())) {
+    mostrarErro("erro-painel", "Data inválida. Use o formato AAAA-MM-DDTHH:MM.");
+    return;
+  }
+  const { error } = await db.rpc("admin_reschedule_session", {
+    p_session_id: id, p_starts_at: data.toISOString()
+  });
+  if (error) return mostrarErro("erro-painel", error.message);
+  await carregarPainel();
+}
+
+async function concluirSessao(id) {
+  const { error } = await db.rpc("admin_complete_session", { p_session_id: id });
   if (error) return mostrarErro("erro-painel", error.message);
   await carregarPainel();
 }
@@ -1186,6 +1423,8 @@ async function adicionarServico() {
 }
 
 function renderizarFinanceiro() {
+  // Cada agendamento (avulsa ou pacote inteiro) entra uma vez so aqui,
+  // mesmo tendo varias sessoes: receita, desconto e 30%/70% nao duplicam.
   const validos = estado.agendamentos.filter((a) =>
     ["confirmed", "completed"].includes(a.status));
   const soma = (campo) => validos.reduce((s, a) => s + Number(a[campo] || 0), 0);
@@ -1263,16 +1502,19 @@ function baixarCsv(nomeArquivo, linhas) {
 function exportarAgendamentos() {
   const percentual = Number(estado.settings.space_percent);
   const linhas = [[
-    "Cliente", "WhatsApp", "Serviço", "Tipo", "Sessões", "Data e hora",
+    "Cliente", "WhatsApp", "Serviço", "Tipo", "Sessões", "Datas das sessões",
     "Status", "Subtotal", "Desconto", "Total", "Sinal", "Restante",
     "Espaço", "Profissional"
   ]];
+  // Uma linha por agendamento: o pacote nao duplica valores no CSV.
   estado.agendamentos.forEach((a) => {
     const espaco = Number(a.total_amount) * percentual / 100;
     linhas.push([
       a.client_name, a.client_whatsapp, a.service_summary,
       a.booking_type === "package" ? "Pacote" : "Avulsa", a.sessions_count,
-      formatarDataHora(a.starts_at), rotuloStatus[a.status],
+      sessoesDoAgendamento(a).map((s) =>
+        `${s.service_name}: ${formatarDataHora(s.starts_at)}`).join(" | "),
+      rotuloStatus[a.status],
       a.subtotal, a.discount_amount, a.total_amount,
       a.deposit_amount, a.balance_amount,
       espaco.toFixed(2), (Number(a.total_amount) - espaco).toFixed(2)
