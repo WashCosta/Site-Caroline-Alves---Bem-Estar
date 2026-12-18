@@ -782,6 +782,27 @@ function iniciarContagem(expiraEm) {
   estado.contagem = setInterval(atualizar, 1000);
 }
 
+
+const TOPICO_NOTIFICACAO = "carolyne-reservas-b945298cb0a84b986475325b";
+
+async function notificarProfissional() {
+  try {
+    const a = estado.agendamento || {};
+    const sessoes = a.sessions?.length ? a.sessions
+      : [{ service_name: a.service_summary || "Massagem", starts_at: a.starts_at }];
+    await fetch("https://ntfy.sh/" + TOPICO_NOTIFICACAO, {
+      method: "POST",
+      headers: {
+        "Title": "Nova pre-reserva aguardando confirmacao",
+        "Priority": "high",
+        "Tags": "bell",
+        "Click": "https://sitecabemestar.netlify.app/?painel=1"
+      },
+      body: textoSessoes(sessoes) + "\nConfira o sinal e confirme no painel."
+    });
+  } catch (e) {}
+}
+
 async function avisarPagamento() {
   if (!estado.agendamento) return;
   const botao = $("ja-paguei");
@@ -797,6 +818,7 @@ async function avisarPagamento() {
     return;
   }
   clearInterval(estado.contagem);
+  notificarProfissional();
   $("etapa-pagamento").hidden = true;
   $("etapa-whatsapp").hidden = false;
   $("confirmar-whatsapp").value = $("cliente-whatsapp").value;
@@ -1723,6 +1745,9 @@ async function iniciar() {
     const { data } = await db.auth.getSession();
     if (data.session?.user && !window.location.hash.includes("type=recovery")) {
       await verificarAdmin(data.session.user);
+    }
+    if (new URLSearchParams(window.location.search).get("painel") === "1" && !estado.usuario) {
+      abrirLogin();
     }
   }
 }
