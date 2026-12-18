@@ -785,24 +785,19 @@ function iniciarContagem(expiraEm) {
 
 const TOPICO_NOTIFICACAO = "carolyne-reservas-b945298cb0a84b986475325b";
 
-async function notificarProfissional() {
+function notificarProfissional() {
   try {
     const a = estado.agendamento || {};
     const sessoes = a.sessions?.length ? a.sessions
       : [{ service_name: a.service_summary || "Massagem", starts_at: a.starts_at }];
-    const parametros = new URLSearchParams({
-      title: "Nova pre-reserva aguardando confirmacao",
-      priority: "high",
-      tags: "bell",
-      click: "https://sitecabemestar.netlify.app/?painel=1"
-    });
-    await fetch("https://ntfy.sh/" + TOPICO_NOTIFICACAO + "?" + parametros, {
+    fetch("/.netlify/functions/notificar", {
       method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain" },
-      body: textoSessoes(sessoes) + "\nConfira o sinal e confirme no painel: https://sitecabemestar.netlify.app/?painel=1",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mensagem: textoSessoes(sessoes) + "\nConfira o sinal e confirme no painel."
+      }),
       keepalive: true
-    });
+    }).catch(() => {});
   } catch (e) {}
 }
 
