@@ -790,15 +790,18 @@ async function notificarProfissional() {
     const a = estado.agendamento || {};
     const sessoes = a.sessions?.length ? a.sessions
       : [{ service_name: a.service_summary || "Massagem", starts_at: a.starts_at }];
-    await fetch("https://ntfy.sh/" + TOPICO_NOTIFICACAO, {
+    const parametros = new URLSearchParams({
+      title: "Nova pre-reserva aguardando confirmacao",
+      priority: "high",
+      tags: "bell",
+      click: "https://sitecabemestar.netlify.app/?painel=1"
+    });
+    await fetch("https://ntfy.sh/" + TOPICO_NOTIFICACAO + "?" + parametros, {
       method: "POST",
-      headers: {
-        "Title": "Nova pre-reserva aguardando confirmacao",
-        "Priority": "high",
-        "Tags": "bell",
-        "Click": "https://sitecabemestar.netlify.app/?painel=1"
-      },
-      body: textoSessoes(sessoes) + "\nConfira o sinal e confirme no painel."
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain" },
+      body: textoSessoes(sessoes) + "\nConfira o sinal e confirme no painel: https://sitecabemestar.netlify.app/?painel=1",
+      keepalive: true
     });
   } catch (e) {}
 }
